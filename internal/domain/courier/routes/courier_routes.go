@@ -15,4 +15,3 @@ func RegisterCourierRoutes(router fiber.Router, h *handler.CourierHandler) {
 	admin.Get("/", h.GetAllCouriers)
 	admin.Post("/sync", h.SyncCouriers)
 }
-

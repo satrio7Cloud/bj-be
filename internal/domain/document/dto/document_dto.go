@@ -17,6 +17,9 @@ type DocumentResponse struct {
 	DocumentType string `json:"document_type"`
 	FilePath     string `json:"file_path"`
 	IsVerified   bool   `json:"is_verified"`
+	// URL adalah pre-signed URL sementara agar klien tidak perlu request
+	// terpisah per dokumen (menghindari N+1).
+	URL string `json:"url,omitempty"`
 }
 
 func ToDocumentResponse(d entity.Document) DocumentResponse {

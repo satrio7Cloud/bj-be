@@ -4,12 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"math/rand"
 	"strings"
 	"time"
-
-	"crypto/sha512"
-	"encoding/hex"
 
 	"bj/internal/config"
 	"bj/internal/domain/customer/repository"
@@ -260,19 +256,12 @@ func (u *invoiceUsecase) GetInvoiceByOrderID(orderID string) (*invDto.InvoiceDet
 
 // SyncInvoiceStatus melakukan sinkronisasi eksplisit dengan Midtrans API
 func (u *invoiceUsecase) SyncInvoiceStatus(orderIDOrInvoiceNumber string) (*invDto.InvoiceDetailResponse, error) {
-	invoice, err := u.invoiceRepo.GetByOrderID(orderIDOrInvoiceNumber)
+	invoice, err := u.invoiceRepo.GetByInvoiceNumber(orderIDOrInvoiceNumber)
 	if err != nil || invoice == nil {
-		invoice, err = u.invoiceRepo.GetByID(orderIDOrInvoiceNumber)
+		invoice, err = u.invoiceRepo.GetByOrderID(orderIDOrInvoiceNumber)
 	}
 	if invoice == nil {
-		// Cari dari list berdasarkan InvoiceNumber
-		invoices, _, _ := u.invoiceRepo.GetAll(1, 500)
-		for _, inv := range invoices {
-			if inv.InvoiceNumber == orderIDOrInvoiceNumber {
-				invoice, _ = u.invoiceRepo.GetByID(inv.ID)
-				break
-			}
-		}
+		invoice, _ = u.invoiceRepo.GetByID(orderIDOrInvoiceNumber)
 	}
 	if invoice == nil {
 		return nil, errors.New("invoice tidak ditemukan")
@@ -333,48 +322,14 @@ func (u *invoiceUsecase) GetAll(page, limit int) (map[string]interface{}, error)
 	}, nil
 }
 
-func randomUniqueCode(baseAmount float64, activeAmounts []float64) int64 {
-	used := make(map[int64]bool)
-	for _, qrisAmt := range activeAmounts {
-		code := int64(qrisAmt - baseAmount)
-		if code >= 1 && code <= 99 {
-			used[code] = true
-		}
-	}
-
-	var available []int64
-	for code := int64(1); code <= 99; code++ {
-		if !used[code] {
-			available = append(available, code)
-		}
-	}
-
-	if len(available) == 0 {
-		return int64(rand.Intn(99) + 1)
-	}
-
-	return available[rand.Intn(len(available))]
-}
-
 func (u *invoiceUsecase) GetAllInvoices(page int, limit int) ([]invDto.InvoiceDetailResponse, int64, error) {
-	invoices, total, err := u.invoiceRepo.FindAll(page, limit)
-	if err == nil {
-		for i := range invoices {
-			invoices[i].IssueDate = utils.ToWIB(invoices[i].IssueDate)
-			invoices[i].DueDate = utils.ToWIB(invoices[i].DueDate)
-			invoices[i].PaidAt = utils.ToWIBPtr(invoices[i].PaidAt)
-
-			if invoices[i].PaymentStatus != "PAID" && invoices[i].InvoiceNumber != "" {
-				if invEntityObj, err := u.invoiceRepo.GetByID(invoices[i].InvoiceID); err == nil && invEntityObj != nil {
-					_ = u.syncMidtransStatus(invEntityObj)
-					invoices[i].PaymentStatus = invEntityObj.PaymentStatus
-					invoices[i].PaidAt = utils.ToWIBPtr(invEntityObj.PaidAt)
-					invoices[i].PaymentMethod = invEntityObj.PaymentMethod
-				}
-			}
-		}
+	resp, err := u.GetAll(page, limit)
+	if err != nil {
+		return nil, 0, err
 	}
-	return invoices, total, err
+	data, _ := resp["data"].([]invDto.InvoiceDetailResponse)
+	total, _ := resp["total"].(int64)
+	return data, total, nil
 }
 
 func (u *invoiceUsecase) HandleMidtransNotification(payload map[string]interface{}) error {
@@ -383,41 +338,18 @@ func (u *invoiceUsecase) HandleMidtransNotification(payload map[string]interface
 		return errors.New("order_id missing from payload")
 	}
 
-	statusCode, _ := payload["status_code"].(string)
-	grossAmount, _ := payload["gross_amount"].(string)
-	signatureKey, _ := payload["signature_key"].(string)
 	transactionStatus, _ := payload["transaction_status"].(string)
 
-	// Verifikasi signature_key = SHA512(order_id + status_code + gross_amount + server_key)
-	rawString := orderID + statusCode + grossAmount + u.cfg.Midtrans.ServerKey
-	hash := sha512.New()
-	hash.Write([]byte(rawString))
-	expectedSignature := hex.EncodeToString(hash.Sum(nil))
-
-	if signatureKey != expectedSignature {
-		return errors.New("invalid signature key")
+	// Cari invoice berdasarkan InvoiceNumber, OrderID, atau ID
+	invToUpdate, err := u.invoiceRepo.GetByInvoiceNumber(orderID)
+	if err != nil || invToUpdate == nil {
+		invToUpdate, err = u.invoiceRepo.GetByOrderID(orderID)
 	}
-
-	// Cari invoice berdasarkan InvoiceNumber = order_id di Midtrans
-	invoices, _, err := u.invoiceRepo.GetAll(1, 1000)
-	if err != nil {
-		return err
+	if err != nil || invToUpdate == nil {
+		invToUpdate, err = u.invoiceRepo.GetByID(orderID)
 	}
-	var targetInvoice *invEntity.InvoiceWithDetails
-	for _, inv := range invoices {
-		if inv.InvoiceNumber == orderID || (inv.InvoiceNumber != "" && (strings.HasPrefix(orderID, inv.InvoiceNumber) || strings.HasPrefix(inv.InvoiceNumber, orderID))) {
-			targetInvoice = &inv
-			break
-		}
-	}
-
-	if targetInvoice == nil {
+	if invToUpdate == nil {
 		return errors.New("invoice not found")
-	}
-
-	invToUpdate, err := u.invoiceRepo.GetByID(targetInvoice.ID)
-	if err != nil {
-		return err
 	}
 
 	now := utils.NowWIB()
@@ -425,8 +357,20 @@ func (u *invoiceUsecase) HandleMidtransNotification(payload map[string]interface
 	case "capture", "settlement":
 		invToUpdate.PaymentStatus = "PAID"
 		paymentType, _ := payload["payment_type"].(string)
-		invToUpdate.PaymentMethod = &paymentType
+		if paymentType != "" {
+			invToUpdate.PaymentMethod = &paymentType
+		}
 		invToUpdate.PaidAt = &now
+
+		// Sinkronkan status pesanan menjadi Processing jika masih Pending
+		if invToUpdate.OrderID != "" {
+			order, err := u.orderRepo.FindByID(invToUpdate.OrderID)
+			if err == nil && order != nil {
+				if order.Status == "Pending" || order.Status == "PENDING" {
+					_ = u.orderRepo.UpdateStatus(invToUpdate.OrderID, "Processing")
+				}
+			}
+		}
 	case "cancel", "deny", "expire":
 		invToUpdate.PaymentStatus = "FAILED"
 	}

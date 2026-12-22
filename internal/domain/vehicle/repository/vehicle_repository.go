@@ -46,14 +46,14 @@ func (r *vehicleRepository) FindByID(id string) (*entity.Vehicle, error) {
 	var vehicle entity.Vehicle
 	query := `SELECT CAST(ID AS VARCHAR(36)) AS ID, CAST(CustomerID AS VARCHAR(36)) AS CustomerID, CAST(ModelID AS VARCHAR(36)) AS ModelID, PlateNumber, Year FROM dbo.Vehicles WHERE ID = ?`
 	res := r.db.Raw(query, id).Scan(&vehicle)
-	
+
 	if res.Error != nil {
 		return nil, res.Error
 	}
 	if res.RowsAffected == 0 {
 		return nil, nil
 	}
-	
+
 	return &vehicle, nil
 }
 

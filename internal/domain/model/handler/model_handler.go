@@ -39,7 +39,7 @@ func (h *ModelHandler) CreateModel(c *fiber.Ctx) error {
 	}
 
 	if err := h.modelUsecase.CreateModel(req); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": constants.StatusSuccess, "message": "Model berhasil ditambahkan"})
@@ -55,7 +55,7 @@ func (h *ModelHandler) CreateModel(c *fiber.Ctx) error {
 func (h *ModelHandler) GetModels(c *fiber.Ctx) error {
 	models, err := h.modelUsecase.GetAllModels()
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{"status": constants.StatusSuccess, "data": models})
 }

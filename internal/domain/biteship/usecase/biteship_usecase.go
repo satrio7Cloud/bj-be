@@ -115,7 +115,7 @@ func (u *biteshipUsecase) CreateOrder(req dto.CreateOrderRequest) (*dto.CreateOr
 		req.OriginPostalCode = u.originPostalCode
 	}
 	// For production, maybe auto-populate office address details here if origin is not provided
-	
+
 	return u.biteshipService.CreateOrder(req)
 }
 

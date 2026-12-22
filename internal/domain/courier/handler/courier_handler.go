@@ -3,6 +3,7 @@ package handler
 import (
 	"bj/internal/constants"
 	"bj/internal/domain/courier/usecase"
+	"bj/internal/utils"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -26,10 +27,7 @@ func NewCourierHandler(uc usecase.CourierUsecase) *CourierHandler {
 func (h *CourierHandler) GetAllCouriers(c *fiber.Ctx) error {
 	couriers, err := h.uc.GetAllCouriers()
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"status":  constants.StatusError,
-			"message": err.Error(),
-		})
+		return utils.InternalError(c, err)
 	}
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"status": constants.StatusSuccess,
@@ -48,10 +46,7 @@ func (h *CourierHandler) GetAllCouriers(c *fiber.Ctx) error {
 func (h *CourierHandler) SyncCouriers(c *fiber.Ctx) error {
 	result, err := h.uc.SyncCouriers()
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"status":  constants.StatusError,
-			"message": err.Error(),
-		})
+		return utils.InternalError(c, err)
 	}
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"status":  constants.StatusSuccess,
@@ -61,4 +56,3 @@ func (h *CourierHandler) SyncCouriers(c *fiber.Ctx) error {
 		},
 	})
 }
-

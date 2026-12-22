@@ -217,17 +217,24 @@ func (r *dashboardRepository) GetChartData() ([]dto.DashboardChartResponse, erro
 
 func (r *dashboardRepository) GetRecentActivities() ([]dto.DashboardActivityResponse, error) {
 	var res []dto.DashboardActivityResponse
+	// Nama pembuat order diambil berlapis:
+	//   1. Admin (jika aksi dilakukan admin)
+	//   2. Customer pemilik order (jika aksi dilakukan pelanggan)
+	//   3. Fallback literal 'Pelanggan'
+	// LEFT JOIN ke Orders & Customers agar log pelanggan tetap menampilkan nama.
 	query := `
 		SELECT TOP 10 
 			CAST(L.ID AS VARCHAR(36)) AS ID, 
 			CAST(L.OrderID AS VARCHAR(36)) AS OrderID, 
-			A.Fullname AS AdminName, 
+			COALESCE(NULLIF(LTRIM(RTRIM(A.Fullname)), ''), NULLIF(LTRIM(RTRIM(C.Fullname)), ''), 'Pelanggan') AS AdminName, 
 			L.OldStatus, 
 			L.NewStatus, 
 			L.Notes, 
 			L.CreatedAt
 		FROM dbo.OrderLogs L WITH (NOLOCK)
 		LEFT JOIN dbo.Admins A WITH (NOLOCK) ON L.AdminID = A.ID
+		LEFT JOIN dbo.Orders O WITH (NOLOCK) ON L.OrderID = O.ID
+		LEFT JOIN dbo.Customers C WITH (NOLOCK) ON O.CustomerID = C.ID
 		ORDER BY L.CreatedAt DESC
 	`
 	err := r.db.Raw(query).Scan(&res).Error

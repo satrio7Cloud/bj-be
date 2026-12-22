@@ -40,11 +40,11 @@ func (h *VehicleHandler) CreateVehicle(c *fiber.Ctx) error {
 
 	newID, err := h.vehicleUsecase.CreateVehicle(req)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
-		"status": constants.StatusSuccess, 
+		"status":  constants.StatusSuccess,
 		"message": "Kendaraan berhasil ditambahkan",
 		"data": fiber.Map{
 			"id": newID,
@@ -73,7 +73,7 @@ func (h *VehicleHandler) GetVehicles(c *fiber.Ctx) error {
 	}
 
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{"status": constants.StatusSuccess, "data": vehicles})
 }

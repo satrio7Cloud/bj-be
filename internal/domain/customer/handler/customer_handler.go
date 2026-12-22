@@ -40,11 +40,11 @@ func (h *CustomerHandler) CreateCustomer(c *fiber.Ctx) error {
 
 	newID, err := h.customerUsecase.CreateCustomer(req)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
-		"status": constants.StatusSuccess, 
+		"status":  constants.StatusSuccess,
 		"message": "Pelanggan berhasil ditambahkan",
 		"data": fiber.Map{
 			"id": newID,
@@ -62,7 +62,7 @@ func (h *CustomerHandler) CreateCustomer(c *fiber.Ctx) error {
 func (h *CustomerHandler) GetCustomers(c *fiber.Ctx) error {
 	customers, err := h.customerUsecase.GetAllCustomers()
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{"status": constants.StatusSuccess, "data": customers})
 }

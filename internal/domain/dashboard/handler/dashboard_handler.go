@@ -1,4 +1,4 @@
-﻿package handler
+package handler
 
 import (
 	"bj/internal/constants"
@@ -105,5 +105,3 @@ func (h *DashboardHandler) GetRecentActivities(c *fiber.Ctx) error {
 		"data":   activities,
 	})
 }
-
-

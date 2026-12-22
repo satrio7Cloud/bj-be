@@ -43,4 +43,3 @@ func ToWIBPtr(t *time.Time) *time.Time {
 func NowWIB() time.Time {
 	return time.Now().In(WIBLocation)
 }
-

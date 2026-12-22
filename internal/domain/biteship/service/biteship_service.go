@@ -32,7 +32,7 @@ func NewBiteshipService(cfg *config.Config) BiteshipService {
 
 func (s *biteshipService) GetRates(req dto.RatesRequest) (*dto.RateResponse, error) {
 	url := fmt.Sprintf("%s/rates/couriers", s.baseURL)
-	
+
 	payloadBytes, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func (s *biteshipService) GetRates(req dto.RatesRequest) (*dto.RateResponse, err
 
 func (s *biteshipService) GetCouriers() (*dto.CourierResponse, error) {
 	url := fmt.Sprintf("%s/couriers", s.baseURL)
-	
+
 	httpReq, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func (s *biteshipService) GetCouriers() (*dto.CourierResponse, error) {
 
 func (s *biteshipService) CreateOrder(req dto.CreateOrderRequest) (*dto.CreateOrderResponse, error) {
 	url := fmt.Sprintf("%s/orders", s.baseURL)
-	
+
 	payloadBytes, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
@@ -147,7 +147,7 @@ func (s *biteshipService) CreateOrder(req dto.CreateOrderRequest) (*dto.CreateOr
 
 func (s *biteshipService) GetTracking(trackingID string) (*dto.TrackingResponse, error) {
 	url := fmt.Sprintf("%s/trackings/%s", s.baseURL, trackingID)
-	
+
 	httpReq, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return nil, err

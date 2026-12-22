@@ -264,14 +264,14 @@ func NewContainer(cfg *config.Config) (*Container, error) {
 
 	invoiceRepo := invoiceRepository.NewInvoiceRepository(db)
 	invoiceUC := invoiceUsecase.NewInvoiceUsecase(invoiceRepo, orderRepo, customerRepo, vehicleRepo, serviceRepo, qrisGenerator, cfg)
-	invoiceHdl := invoiceHandler.NewInvoiceHandler(invoiceUC)
+	invoiceHdl := invoiceHandler.NewInvoiceHandler(invoiceUC, cfg)
 
 	notificationRepo := notificationRepository.NewNotificationRepository(db)
 	notificationUC := notificationUsecase.NewNotificationUsecase(notificationRepo, cfg.NotificationCron)
 	notificationHdl := notificationHandler.NewNotificationHandler(notificationUC)
 
 	paymentUC := paymentUsecase.NewPaymentUsecase(orderUC)
-	paymentHdl := paymentHandler.NewPaymentHandler(paymentUC)
+	paymentHdl := paymentHandler.NewPaymentHandler(paymentUC, cfg)
 
 	companyRepo := companyRepository.NewCompanyProfileRepository(db, cfg.Office)
 	companyUC := companyUsecase.NewCompanyProfileUsecase(companyRepo, redisClient)

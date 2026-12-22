@@ -24,9 +24,9 @@ type Item struct {
 }
 
 type RateResponse struct {
-	Success bool     `json:"success"`
-	Message string   `json:"message"`
-	Object  string   `json:"object"`
+	Success bool      `json:"success"`
+	Message string    `json:"message"`
+	Object  string    `json:"object"`
 	Pricing []Pricing `json:"pricing"`
 }
 
@@ -96,9 +96,9 @@ type TrackingResponse struct {
 }
 
 type CourierResponse struct {
-	Success bool          `json:"success"`
-	Message string        `json:"message"`
-	Object  string        `json:"object"`
+	Success  bool          `json:"success"`
+	Message  string        `json:"message"`
+	Object   string        `json:"object"`
 	Couriers []CourierData `json:"couriers"`
 }
 

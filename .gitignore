@@ -32,3 +32,10 @@ go.work
 
 # Docker
 .dockerignore
+
+# Akatsuki & Local Staging
+.state/
+.akatsuki-backup/
+start_staging.sh
+stop_staging.sh
+test_staging.sh

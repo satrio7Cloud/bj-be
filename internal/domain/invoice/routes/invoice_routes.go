@@ -13,7 +13,7 @@ func RegisterInvoiceRoutes(router fiber.Router, invoiceHandler *handler.InvoiceH
 	router.Get("/invoices/order/:orderId", invoiceHandler.GetInvoiceByOrderID)
 	router.Get("/invoices/order/:orderId/sync", invoiceHandler.SyncInvoice)
 	router.Post("/invoices/order/:orderId/sync", invoiceHandler.SyncInvoice)
-	
+
 	// Public route for customers to generate invoice for their order
 	router.Post("/invoices/customer", invoiceHandler.GenerateInvoice)
 	router.Post("/invoices", invoiceHandler.GenerateInvoice)

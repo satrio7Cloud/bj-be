@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"log"
 	"mime/multipart"
 	"regexp"
 	"strings"
@@ -23,6 +24,11 @@ import (
 	"github.com/midtrans/midtrans-go"
 	"github.com/midtrans/midtrans-go/snap"
 )
+
+// systemAdminID adalah fallback UUID untuk kolom AdminID yang bertipe
+// UNIQUEIDENTIFIER di SQL Server ketika aksi dilakukan oleh pelanggan
+// atau saat adminID tidak tersedia.
+const systemAdminID = "00000000-0000-0000-0000-000000000000"
 
 type OrderUsecase interface {
 	CreateOrderAdmin(req dto.CreateOrderAdminRequest, adminID string) (string, error)
@@ -69,15 +75,38 @@ func NewOrderUsecase(
 	}
 }
 
+// resolveAdminID mengembalikan pointer UUID yang valid untuk kolom
+// AdminID (UNIQUEIDENTIFIER). Jika nil/kosong, fallback ke systemAdminID
+// agar insert tidak gagal karena nilai NULL/kosong.
+func resolveAdminID(adminID *string) *string {
+	if adminID == nil || strings.TrimSpace(*adminID) == "" {
+		id := systemAdminID
+		return &id
+	}
+	id := strings.TrimSpace(*adminID)
+	return &id
+}
+
 func newOrderLog(orderID string, adminID *string, oldStatus, newStatus, notes string) *logEntity.OrderLog {
 	return &logEntity.OrderLog{
 		ID:        uuid.New().String(),
 		OrderID:   orderID,
-		AdminID:   adminID,
+		AdminID:   resolveAdminID(adminID),
 		OldStatus: oldStatus,
 		NewStatus: newStatus,
 		Notes:     notes,
 		CreatedAt: time.Now(),
+	}
+}
+
+// writeOrderLog mencatat log pesanan dan melaporkan error ke logger
+// tanpa menggagalkan alur utama (audit trail bersifat best-effort).
+func (u *orderUsecase) writeOrderLog(logEntry *logEntity.OrderLog) {
+	if logEntry == nil || u.orderLogRepo == nil {
+		return
+	}
+	if err := u.orderLogRepo.Create(logEntry); err != nil {
+		log.Printf("[ORDER LOG] gagal menyimpan log untuk order %s: %v", logEntry.OrderID, err)
 	}
 }
 
@@ -88,7 +117,7 @@ func (u *orderUsecase) CreateOrderAdmin(req dto.CreateOrderAdminRequest, adminID
 		return "", err
 	}
 
-	_ = u.orderLogRepo.Create(newOrderLog(newID, &adminID, "", constants.OrderStatusPending, "Pesanan dibuat (oleh Admin)"))
+	u.writeOrderLog(newOrderLog(newID, &adminID, "", constants.OrderStatusPending, "Pesanan dibuat oleh Admin"))
 	return newID, nil
 }
 
@@ -97,6 +126,8 @@ func (u *orderUsecase) CreateOrderCustomer(req dto.CreateOrderCustomerRequest) (
 
 	// 1. Resolve Customer (Pakai ID jika ada, atau Cari / Buat otomatis dari data diri)
 	customerID := req.CustomerID
+	customerName := strings.TrimSpace(req.Fullname)
+
 	if customerID == "" {
 		if req.Fullname == "" {
 			return "", "", errors.New("nama lengkap pelanggan wajib diisi")
@@ -112,12 +143,23 @@ func (u *orderUsecase) CreateOrderCustomer(req dto.CreateOrderCustomerRequest) (
 
 		if existingCust != nil {
 			customerID = existingCust.ID
+			if customerName == "" {
+				customerName = strings.TrimSpace(existingCust.Fullname)
+			}
 		} else {
 			newCust := req.ToCustomerEntity(uuid.New().String())
 			if err := u.customerRepo.Create(newCust); err != nil {
 				return "", "", err
 			}
 			customerID = newCust.ID
+			if customerName == "" {
+				customerName = strings.TrimSpace(newCust.Fullname)
+			}
+		}
+	} else if customerName == "" {
+		// CustomerID dikirim langsung: ambil nama dari repository untuk log.
+		if existingCust, err := u.customerRepo.FindByID(customerID); err == nil && existingCust != nil {
+			customerName = strings.TrimSpace(existingCust.Fullname)
 		}
 	}
 
@@ -235,7 +277,12 @@ func (u *orderUsecase) CreateOrderCustomer(req dto.CreateOrderCustomerRequest) (
 		return "", "", err
 	}
 
-	_ = u.orderLogRepo.Create(newOrderLog(newID, nil, "", constants.OrderStatusPending, "Pesanan dibuat (oleh Pelanggan)"))
+	logNotes := "Pesanan dibuat oleh Pelanggan"
+	if customerName != "" {
+		logNotes = "Pesanan dibuat oleh " + customerName
+	}
+	u.writeOrderLog(newOrderLog(newID, nil, "", constants.OrderStatusPending, logNotes))
+
 	return newID, serviceName, nil
 }
 
@@ -284,20 +331,16 @@ func (u *orderUsecase) UpdateOrderStatus(id string, req dto.UpdateOrderStatusReq
 
 	oldStatus := order.Status
 
-	err = u.orderRepo.UpdateStatus(id, req.Status)
-	if err != nil {
+	if err := u.orderRepo.UpdateStatus(id, req.Status); err != nil {
 		return err
 	}
 
 	var adminIDPtr *string
-	if adminID != "" {
+	if strings.TrimSpace(adminID) != "" {
 		adminIDPtr = &adminID
 	}
 
-	log := newOrderLog(id, adminIDPtr, oldStatus, req.Status, req.Notes)
-	if err := u.orderLogRepo.Create(log); err != nil {
-		println("ERROR GAGAL SAVE LOG:", err.Error())
-	}
+	u.writeOrderLog(newOrderLog(id, adminIDPtr, oldStatus, req.Status, req.Notes))
 
 	return nil
 }
@@ -326,7 +369,7 @@ func (u *orderUsecase) CreateOrderKTL(ctx context.Context, req dto.CreateOrderKT
 		if err == nil {
 			buktiKTLPath = &path
 		} else {
-			println("Warning: gagal upload bukti ktl -", err.Error())
+			log.Printf("[ORDER KTL] gagal upload bukti ktl: %v", err)
 		}
 	}
 
@@ -345,18 +388,22 @@ func (u *orderUsecase) CreateOrderKTL(ctx context.Context, req dto.CreateOrderKT
 	}
 
 	snapResp, snapErr := u.snapClient.CreateTransaction(snapReq)
-	var snapToken string
 	if snapErr != nil {
-		println("ERROR GAGAL CREATE SNAP MIDTRANS:", snapErr.GetMessage())
+		log.Printf("[ORDER KTL] gagal membuat transaksi Midtrans: %s", snapErr.GetMessage())
 		return dto.OrderKTLResponse{}, errors.New("gagal membuat transaksi pembayaran")
-	} else {
-		snapToken = snapResp.Token
 	}
+	snapToken := snapResp.Token
 
 	orderKTL := req.ToEntity(newID, buktiKTLPath)
 	if err := u.orderRepo.CreateOrderKTL(orderKTL); err != nil {
 		return dto.OrderKTLResponse{}, err
 	}
+
+	ktlNotes := "Pesanan dibuat oleh Pelanggan (Cetak KTL)"
+	if name := strings.TrimSpace(req.CustomerName); name != "" {
+		ktlNotes = "Pesanan dibuat oleh " + name + " (Cetak KTL)"
+	}
+	u.writeOrderLog(newOrderLog(newID, nil, "", orderKTL.Status, ktlNotes))
 
 	return dto.ToOrderKTLResponse(*orderKTL, snapToken), nil
 }
@@ -370,20 +417,16 @@ func (u *orderUsecase) GetAllOrderKTLs(page int, limit int) ([]dto.OrderKTLRespo
 }
 
 func (u *orderUsecase) UpdateOrderKTLStatus(id string, req dto.UpdateOrderStatusRequest, adminID string) error {
-	err := u.orderRepo.UpdateKTLStatus(id, req.Status)
-	if err != nil {
+	if err := u.orderRepo.UpdateKTLStatus(id, req.Status); err != nil {
 		return err
 	}
 
 	var adminIDPtr *string
-	if adminID != "" {
+	if strings.TrimSpace(adminID) != "" {
 		adminIDPtr = &adminID
 	}
 
-	log := newOrderLog(id, adminIDPtr, "", req.Status, req.Notes)
-	if err := u.orderLogRepo.Create(log); err != nil {
-		println("ERROR GAGAL SAVE LOG KTL:", err.Error())
-	}
+	u.writeOrderLog(newOrderLog(id, adminIDPtr, "", req.Status, req.Notes))
 
 	return nil
 }

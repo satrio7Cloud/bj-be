@@ -3,10 +3,11 @@ package main
 import (
 	"log"
 	"os"
-	"strings"
 
 	"bj/internal/config"
 	"bj/internal/di"
+	auditEntity "bj/internal/domain/auditlog/entity"
+	orderLogEntity "bj/internal/domain/orderlog/entity"
 	appRoutes "bj/internal/routes"
 	"bj/middleware"
 
@@ -30,22 +31,30 @@ func main() {
 		log.Fatalf("Error membangun container: %v", err)
 	}
 
+	if err := container.DB.AutoMigrate(&auditEntity.AuditLog{}); err != nil {
+		log.Printf("[AUDIT] Gagal menjalankan AutoMigrate audit_logs: %v\n", err)
+	}
+	if err := container.DB.AutoMigrate(&orderLogEntity.OrderLog{}); err != nil {
+		log.Printf("[ORDER LOG] Gagal menjalankan AutoMigrate OrderLogs: %v\n", err)
+	}
+
 	// Inisialisasi Fiber dengan Custom ErrorHandler
 	app := fiber.New(fiber.Config{
 		AppName: "BJ-BE",
+		// Nginx di depan backend menimpa X-Forwarded-For dengan IP klien asli.
+		ProxyHeader: fiber.HeaderXForwardedFor,
 		ErrorHandler: func(c *fiber.Ctx, err error) error {
 			code := fiber.StatusInternalServerError
 			if e, ok := err.(*fiber.Error); ok {
 				code = e.Code
 			}
 
-			errMsg := err.Error()
-			// Log error mentah di console server
 			log.Printf("[INTERNAL ERROR] %v\n", err)
 
-			// Sanitasi pesan error teknis/TCP agar tidak bocor ke client
-			if strings.Contains(errMsg, "tcp") || strings.Contains(errMsg, "dial") || strings.Contains(errMsg, "sqlserver") || strings.Contains(errMsg, "i/o timeout") || strings.Contains(errMsg, "connection refused") {
-				errMsg = "Terjadi kesalahan pada server."
+			// Jangan bocorkan detail error internal ke klien.
+			errMsg := "Terjadi kesalahan pada server."
+			if code < fiber.StatusInternalServerError {
+				errMsg = err.Error()
 			}
 
 			return c.Status(code).JSON(fiber.Map{
@@ -55,44 +64,43 @@ func main() {
 		},
 	})
 
-	// Mengaktifkan Middleware Kompresi (Gzip/Brotli)
 	app.Use(compress.New(compress.Config{
 		Level: compress.LevelBestSpeed,
 	}))
 
-	// Mengaktifkan Middleware CORS, Rate Limiter & Logger
-	app.Use(middleware.CorsConfig())
-	app.Use(middleware.RateLimiter())
+	middleware.SetAuthRedis(container.Redis)
+	app.Use(middleware.CorsConfig(config.AllowedOrigins()))
+	app.Use(middleware.CSRFProtect(config.AllowedOrigins(), config.AuthCookieName()))
+	app.Use(middleware.RateLimiter(container.Redis))
 	app.Use(middleware.RequestLogger())
+	app.Use(middleware.AuditLogger(container.DB))
 
 	app.Get("/health", func(c *fiber.Ctx) error {
 		return c.SendString("Server is Running Success")
 	})
 
-	// Setup API Routes terpusat (seperti di CashRecon)
 	appRoutes.RegisterRoutes(app, container)
 
-	// Route untuk melayani file swagger.yaml
-	app.Get("/swagger.yaml", func(c *fiber.Ctx) error {
-		c.Set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate")
-		c.Set("Pragma", "no-cache")
-		c.Set("Expires", "0")
+	if config.SwaggerEnabled() {
+		app.Get("/swagger.yaml", func(c *fiber.Ctx) error {
+			c.Set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate")
+			c.Set("Pragma", "no-cache")
+			c.Set("Expires", "0")
 
-		filePath := "./docs/swagger.yaml"
-		if _, err := os.Stat(filePath); os.IsNotExist(err) {
-			// Fallback jika dijalankan dari cmd/server
-			filePath = "../../docs/swagger.yaml"
-		}
-		return c.SendFile(filePath)
-	})
+			filePath := "./docs/swagger.yaml"
+			if _, err := os.Stat(filePath); os.IsNotExist(err) {
+				filePath = "../../docs/swagger.yaml"
+			}
+			return c.SendFile(filePath)
+		})
 
-	// Setup Swagger UI menggunakan go-openapi middleware
-	app.Use("/docs", adaptor.HTTPHandler(openapimiddleware.SwaggerUI(openapimiddleware.SwaggerUIOpts{
-		BasePath: "/",
-		Path:     "docs",
-		SpecURL:  "/swagger.yaml",
-		Title:    "Biro Jasa API Docs",
-	}, nil)))
+		app.Use("/docs", adaptor.HTTPHandler(openapimiddleware.SwaggerUI(openapimiddleware.SwaggerUIOpts{
+			BasePath: "/",
+			Path:     "docs",
+			SpecURL:  "/swagger.yaml",
+			Title:    "Biro Jasa API Docs",
+		}, nil)))
+	}
 
 	port := ":" + cfg.AppPort
 	log.Printf("Server di jalankan di port %s...\n", cfg.AppPort)

@@ -250,7 +250,15 @@ func (h *OrderHandler) CreateOrderKTL(c *fiber.Ctx) error {
 	}
 
 	ctx := context.Background()
-	fileKtl, _ := c.FormFile("bukti_ktl")
+	fileKtl, fileErr := c.FormFile("bukti_ktl")
+	if fileErr == nil && fileKtl != nil {
+		if _, err := utils.ValidateUploadFile(fileKtl, utils.DocumentUploadRule, utils.MaxUploadSizeBytes); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+				"status":  constants.StatusError,
+				"message": err.Error(),
+			})
+		}
+	}
 
 	resp, err := h.orderUsecase.CreateOrderKTL(ctx, req, fileKtl)
 	if err != nil {

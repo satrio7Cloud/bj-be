@@ -4,6 +4,7 @@ import (
 	"bj/internal/constants"
 	"bj/internal/domain/biteship/dto"
 	"bj/internal/domain/biteship/usecase"
+	"bj/internal/utils"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -38,10 +39,7 @@ func (h *BiteshipHandler) CreateOrder(c *fiber.Ctx) error {
 
 	resp, err := h.usecase.CreateOrder(req)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"status":  constants.StatusError,
-			"message": err.Error(),
-		})
+		return utils.InternalError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -72,10 +70,7 @@ func (h *BiteshipHandler) GetTracking(c *fiber.Ctx) error {
 
 	resp, err := h.usecase.GetTracking(trackingID)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"status":  constants.StatusError,
-			"message": err.Error(),
-		})
+		return utils.InternalError(c, err)
 	}
 
 	return c.JSON(fiber.Map{

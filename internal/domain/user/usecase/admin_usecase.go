@@ -2,9 +2,9 @@ package usecase
 
 import (
 	"errors"
-	"os"
 	"time"
 
+	"bj/internal/config"
 	"bj/internal/domain/user/dto"
 	"bj/internal/domain/user/entity"
 	"bj/internal/domain/user/repository"
@@ -12,6 +12,14 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+)
+
+var (
+	ErrInvalidCredentials = errors.New("email atau password salah")
+	ErrAccountInactive    = errors.New("akun anda telah dinonaktifkan")
+	ErrAuthConfig         = errors.New("konfigurasi server tidak lengkap")
+	ErrSessionFailed      = errors.New("gagal membuat sesi login")
+	ErrAuthInternal       = errors.New("terjadi kesalahan pada sistem")
 )
 
 type AdminUsecase interface {
@@ -33,40 +41,43 @@ func (u *adminUsecase) Login(req dto.LoginRequest) (dto.LoginResponse, error) {
 	// 1. Cari Admin berdasarkan Email
 	admin, err := u.adminRepo.FindByEmail(req.Email)
 	if err != nil {
-		return resp, errors.New("terjadi kesalahan pada sistem")
+		return resp, ErrAuthInternal
 	}
 	if admin == nil {
-		return resp, errors.New("email atau password salah") // Jangan beritahu secara spesifik email tidak ditemukan demi keamanan
+		return resp, ErrInvalidCredentials // Jangan beritahu secara spesifik email tidak ditemukan demi keamanan
 	}
 
 	// 2. Cek apakah Admin aktif
 	if !admin.IsActive {
-		return resp, errors.New("akun anda telah dinonaktifkan")
+		return resp, ErrAccountInactive
 	}
 
 	// 3. Cocokkan Password (menggunakan utils Argon2)
 	isMatch, err := utils.ComparePassword(req.Password, admin.Password)
 	if err != nil || !isMatch {
-		return resp, errors.New("email atau password salah")
+		return resp, ErrInvalidCredentials
 	}
 
 	// 4. Generate JWT Token
 	// Kita ambil Secret Key dari .env — WAJIB diset, tidak ada fallback (keamanan).
-	jwtSecret := os.Getenv("JWT_SECRET")
+	jwtSecret := config.JWTSecret()
 	if jwtSecret == "" {
-		return resp, errors.New("konfigurasi server tidak lengkap: JWT_SECRET belum diset")
+		return resp, ErrAuthConfig
 	}
 
+	ttl := time.Duration(config.JWTTTLHours()) * time.Hour
+	now := time.Now()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"id":    admin.ID,
 		"email": admin.Email,
 		"role":  "admin",
-		"exp":   time.Now().Add(time.Hour * 24).Unix(), // Token berlaku 24 jam
+		"iat":   now.Unix(),
+		"exp":   now.Add(ttl).Unix(),
 	})
 
 	tokenString, err := token.SignedString([]byte(jwtSecret))
 	if err != nil {
-		return resp, errors.New("gagal membuat sesi login")
+		return resp, ErrSessionFailed
 	}
 
 	// 5. Susun Response

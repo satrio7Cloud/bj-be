@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -154,4 +155,62 @@ func getEnvInt(key string, defaultVal int) int {
 		}
 	}
 	return defaultVal
+}
+
+func getEnvBool(key string, defaultVal bool) bool {
+	val := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	if val == "" {
+		return defaultVal
+	}
+	return val == "true" || val == "1" || val == "yes"
+}
+
+// AuthCookieName mengembalikan nama cookie HttpOnly untuk sesi admin.
+func AuthCookieName() string {
+	return getEnv("AUTH_COOKIE_NAME", "admin_token")
+}
+
+// AuthCookieSecure menentukan atribut Secure pada cookie sesi.
+// Default: aktif saat APP_ENV=production.
+func AuthCookieSecure() bool {
+	if strings.TrimSpace(os.Getenv("COOKIE_SECURE")) == "" {
+		return strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production")
+	}
+	return getEnvBool("COOKIE_SECURE", false)
+}
+
+// JWTTTLHours mengembalikan masa berlaku JWT dalam jam (default 24 jam).
+func JWTTTLHours() int {
+	hours := getEnvInt("JWT_TTL_HOURS", 24)
+	if hours <= 0 {
+		return 24
+	}
+	return hours
+}
+
+// JWTSecret membaca secret JWT dari environment.
+func JWTSecret() string {
+	return os.Getenv("JWT_SECRET")
+}
+
+// AllowedOrigins mengembalikan daftar origin yang diizinkan untuk CORS/CSRF.
+// Default: origin development Vite.
+func AllowedOrigins() []string {
+	raw := getEnv("CORS_ALLOWED_ORIGINS", "http://localhost:5174,http://127.0.0.1:5174")
+	parts := strings.Split(raw, ",")
+	origins := make([]string, 0, len(parts))
+	for _, part := range parts {
+		origin := strings.TrimRight(strings.TrimSpace(part), "/")
+		if origin != "" {
+			origins = append(origins, origin)
+		}
+	}
+	return origins
+}
+
+// SwaggerEnabled menentukan apakah dokumentasi Swagger (/docs, /swagger.yaml) disajikan.
+// Default: nonaktif saat APP_ENV=production, aktif di environment lain.
+func SwaggerEnabled() bool {
+	appEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	return getEnvBool("ENABLE_SWAGGER", appEnv != "production")
 }

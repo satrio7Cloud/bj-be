@@ -38,11 +38,11 @@ func (u *notificationUsecase) GetUnreadNotifications(limit int) ([]dto.Notificat
 			CreatedAt:   n.CreatedAt,
 		})
 	}
-	
+
 	if res == nil {
 		res = []dto.NotificationResponse{}
 	}
-	
+
 	return res, nil
 }
 

@@ -1,10 +1,17 @@
 package handler
 
 import (
+	"errors"
+	"log"
+	"strings"
+	"time"
+
+	"bj/internal/config"
 	"bj/internal/constants"
 	"bj/internal/domain/user/dto"
 	"bj/internal/domain/user/usecase"
 	"bj/internal/utils"
+	"bj/middleware"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -17,9 +24,39 @@ func NewAdminHandler(usecase usecase.AdminUsecase) *AdminHandler {
 	return &AdminHandler{usecase}
 }
 
+func setAuthCookie(c *fiber.Ctx, token string, remember bool) {
+	ttl := time.Duration(config.JWTTTLHours()) * time.Hour
+	cookie := &fiber.Cookie{
+		Name:     config.AuthCookieName(),
+		Value:    token,
+		Path:     "/",
+		HTTPOnly: true,
+		Secure:   config.AuthCookieSecure(),
+		SameSite: fiber.CookieSameSiteLaxMode,
+	}
+	if remember {
+		cookie.Expires = time.Now().Add(ttl)
+		cookie.MaxAge = int(ttl.Seconds())
+	}
+	c.Cookie(cookie)
+}
+
+func clearAuthCookie(c *fiber.Ctx) {
+	c.Cookie(&fiber.Cookie{
+		Name:     config.AuthCookieName(),
+		Value:    "",
+		Path:     "/",
+		HTTPOnly: true,
+		Secure:   config.AuthCookieSecure(),
+		SameSite: fiber.CookieSameSiteLaxMode,
+		Expires:  time.Unix(0, 0),
+		MaxAge:   -1,
+	})
+}
+
 // Login godoc
 // @Summary Admin Login
-// @Description Authenticate admin and get JWT token
+// @Description Authenticate admin. Token JWT disimpan di cookie HttpOnly (tidak dikembalikan di body).
 // @Tags admins
 // @Accept json
 // @Produce json
@@ -51,11 +88,22 @@ func (h *AdminHandler) Login(c *fiber.Ctx) error {
 	// Panggil Usecase Login
 	resp, err := h.adminUsecase.Login(req)
 	if err != nil {
-		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+		if errors.Is(err, usecase.ErrInvalidCredentials) || errors.Is(err, usecase.ErrAccountInactive) {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+				"status":  constants.StatusError,
+				"message": err.Error(),
+			})
+		}
+
+		log.Printf("[AUTH] Login gagal: %v\n", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"status":  constants.StatusError,
-			"message": err.Error(),
+			"message": constants.MsgInternalError,
 		})
 	}
+
+	// Simpan JWT di cookie HttpOnly; body response tidak memuat token.
+	setAuthCookie(c, resp.Token, req.Remember)
 
 	// Response Sukses
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
@@ -67,7 +115,7 @@ func (h *AdminHandler) Login(c *fiber.Ctx) error {
 
 // Register godoc
 // @Summary Register New Admin
-// @Description Create a new admin account
+// @Description Create a new admin account (admin only)
 // @Tags admins
 // @Accept json
 // @Produce json
@@ -99,9 +147,16 @@ func (h *AdminHandler) Register(c *fiber.Ctx) error {
 	// Panggil Usecase
 	err := h.adminUsecase.Register(req)
 	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "sudah terdaftar") {
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+				"status":  constants.StatusError,
+				"message": err.Error(),
+			})
+		}
+		log.Printf("[AUTH] Register admin gagal: %v\n", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"status":  constants.StatusError,
-			"message": err.Error(),
+			"message": constants.MsgInternalError,
 		})
 	}
 
@@ -113,15 +168,23 @@ func (h *AdminHandler) Register(c *fiber.Ctx) error {
 
 // Logout godoc
 // @Summary Admin Logout
-// @Description Logout admin (invalidate token on client side)
+// @Description Logout admin dengan menghapus cookie sesi
 // @Tags admins
 // @Produce json
 // @Success 200 {object} map[string]interface{}
 // @Router /api/v1/admins/logout [post]
 func (h *AdminHandler) Logout(c *fiber.Ctx) error {
-	// Karena autentikasi menggunakan JWT secara stateless (tanpa Redis blacklist),
-	// proses "Logout" yang sesungguhnya terjadi di sisi Frontend dengan menghapus Token dari LocalStorage.
-	// Endpoint ini hanya memberikan respons sukses (200 OK) untuk mengkonfirmasi request dari klien.
+	// Revoke token yang sedang dipakai (cookie atau header Bearer) agar tidak
+	// bisa digunakan lagi meskipun sudah tersalin sebelum logout.
+	tokenString := strings.TrimSpace(c.Cookies(config.AuthCookieName()))
+	if tokenString == "" {
+		if authHeader := c.Get("Authorization"); strings.HasPrefix(authHeader, "Bearer ") {
+			tokenString = strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+		}
+	}
+	middleware.RevokeToken(tokenString)
+
+	clearAuthCookie(c)
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"status":  constants.StatusSuccess,

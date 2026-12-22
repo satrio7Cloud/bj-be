@@ -85,4 +85,3 @@ func (r *courierRepository) FindByCodes(codes []string) ([]entity.Courier, error
 	ORDER BY CourierName ASC, CourierServiceName ASC`, codes).Scan(&couriers).Error
 	return couriers, err
 }
-

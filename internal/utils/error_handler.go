@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"log"
 	"strings"
 
 	"bj/internal/constants"
@@ -45,9 +46,22 @@ func HandleError(c *fiber.Ctx, err error) error {
 	}
 
 	// 5. Default Internal Server Error
+	// Detail error hanya dicatat di log server, tidak dikirim ke klien.
+	log.Printf("[INTERNAL ERROR] %v\n", err)
 	return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 		"status":  constants.StatusError,
 		"message": constants.MsgInternalError,
-		"debug":   errMsg, // Opsional: hapus jika ingin menyembunyikan detail error dari user di production
+	})
+}
+
+// InternalError mencatat error asli ke log server dan mengembalikan pesan
+// generik ke klien agar detail internal tidak bocor.
+func InternalError(c *fiber.Ctx, err error) error {
+	if err != nil {
+		log.Printf("[INTERNAL ERROR] %v\n", err)
+	}
+	return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+		"status":  constants.StatusError,
+		"message": constants.MsgInternalError,
 	})
 }

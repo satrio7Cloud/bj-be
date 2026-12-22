@@ -39,7 +39,7 @@ func (h *BrandHandler) CreateBrand(c *fiber.Ctx) error {
 	}
 
 	if err := h.brandUsecase.CreateBrand(req); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": constants.StatusSuccess, "message": "Merek berhasil ditambahkan"})
@@ -55,7 +55,7 @@ func (h *BrandHandler) CreateBrand(c *fiber.Ctx) error {
 func (h *BrandHandler) GetBrands(c *fiber.Ctx) error {
 	brands, err := h.brandUsecase.GetAllBrands()
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{"status": constants.StatusSuccess, "data": brands})
 }

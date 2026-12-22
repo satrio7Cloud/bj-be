@@ -28,10 +28,7 @@ func NewShippingHandler(uc usecase.ShippingUsecase) *ShippingHandler {
 func (h *ShippingHandler) GetShippingSettings(c *fiber.Ctx) error {
 	settings, err := h.shippingUsecase.GetSettings()
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"status":  constants.StatusError,
-			"message": err.Error(),
-		})
+		return utils.InternalError(c, err)
 	}
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"status": constants.StatusSuccess,
@@ -69,10 +66,7 @@ func (h *ShippingHandler) SaveShippingSettings(c *fiber.Ctx) error {
 	adminID, _ := c.Locals("admin_id").(string)
 
 	if err := h.shippingUsecase.SaveSettings(adminID, req); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"status":  constants.StatusError,
-			"message": err.Error(),
-		})
+		return utils.InternalError(c, err)
 	}
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"status":  constants.StatusSuccess,
@@ -109,10 +103,7 @@ func (h *ShippingHandler) CalculateRates(c *fiber.Ctx) error {
 
 	result, err := h.shippingUsecase.CalculateRates(req)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"status":  constants.StatusError,
-			"message": err.Error(),
-		})
+		return utils.InternalError(c, err)
 	}
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"status": constants.StatusSuccess,

@@ -39,7 +39,7 @@ func (h *ServiceHandler) CreateService(c *fiber.Ctx) error {
 	}
 
 	if err := h.serviceUsecase.CreateService(req); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": constants.StatusSuccess, "message": "Layanan berhasil ditambahkan"})
@@ -55,7 +55,7 @@ func (h *ServiceHandler) CreateService(c *fiber.Ctx) error {
 func (h *ServiceHandler) GetServices(c *fiber.Ctx) error {
 	services, err := h.serviceUsecase.GetAllServices()
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{"status": constants.StatusSuccess, "data": services})
 }
@@ -86,7 +86,7 @@ func (h *ServiceHandler) UpdateService(c *fiber.Ctx) error {
 		if err.Error() == "layanan tidak ditemukan" {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
 		}
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{"status": constants.StatusSuccess, "message": "Layanan berhasil diupdate"})

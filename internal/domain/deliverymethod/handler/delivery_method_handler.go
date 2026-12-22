@@ -30,10 +30,7 @@ func (h *DeliveryMethodHandler) GetActiveMethods(c *fiber.Ctx) error {
 	direction := c.Query("direction")
 	data, err := h.uc.GetActive(direction)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"status":  constants.StatusError,
-			"message": err.Error(),
-		})
+		return utils.InternalError(c, err)
 	}
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"status": constants.StatusSuccess,
@@ -52,10 +49,7 @@ func (h *DeliveryMethodHandler) GetActiveMethods(c *fiber.Ctx) error {
 func (h *DeliveryMethodHandler) GetAllMethods(c *fiber.Ctx) error {
 	data, err := h.uc.GetAll()
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"status":  constants.StatusError,
-			"message": err.Error(),
-		})
+		return utils.InternalError(c, err)
 	}
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"status": constants.StatusSuccess,
@@ -213,4 +207,3 @@ func (h *DeliveryMethodHandler) DeleteMethod(c *fiber.Ctx) error {
 		"message": "Metode pengantaran berhasil dihapus",
 	})
 }
-

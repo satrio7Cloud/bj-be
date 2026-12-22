@@ -157,4 +157,3 @@ func (r *deliveryMethodRepository) Delete(id string) error {
 	query := `DELETE FROM dbo.MasterShippingMethods WHERE ID = ?`
 	return r.db.Exec(query, id).Error
 }
-

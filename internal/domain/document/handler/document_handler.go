@@ -7,7 +7,6 @@ import (
 	"bj/internal/utils"
 	"bytes"
 	"encoding/json"
-	"path/filepath"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -45,16 +44,9 @@ func (h *DocumentHandler) CreateDocumentAdmin(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"status": constants.StatusError, "message": "File dokumen wajib diunggah (key: document_file)"})
 	}
 
-	// Validasi ukuran max 5MB
-	if file.Size > 5*1024*1024 {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"status": constants.StatusError, "message": "Ukuran file maksimal 5MB"})
-	}
-
-	// Validasi ekstensi file
-	ext := filepath.Ext(file.Filename)
-	validExts := map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".pdf": true}
-	if !validExts[ext] {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"status": constants.StatusError, "message": "Ekstensi file tidak didukung. Hanya menerima JPG, JPEG, PNG, atau PDF"})
+	// Validasi ukuran, ekstensi, dan isi file (magic bytes).
+	if _, err := utils.ValidateUploadFile(file, utils.DocumentUploadRule, utils.MaxUploadSizeBytes); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
 	}
 
 	if validationErrors := utils.ValidateStruct(req); validationErrors != nil {
@@ -63,7 +55,7 @@ func (h *DocumentHandler) CreateDocumentAdmin(c *fiber.Ctx) error {
 
 	ctx := c.Context() // Mendapatkan fasthttp context
 	if err := h.documentUsecase.CreateDocument(ctx, req, file); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": constants.StatusSuccess, "message": "Dokumen berhasil diunggah oleh Admin"})
@@ -92,14 +84,8 @@ func (h *DocumentHandler) CreateDocumentCustomer(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"status": constants.StatusError, "message": "File dokumen wajib diunggah (key: document_file)"})
 	}
 
-	if file.Size > 5*1024*1024 {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"status": constants.StatusError, "message": "Ukuran file maksimal 5MB"})
-	}
-
-	ext := filepath.Ext(file.Filename)
-	validExts := map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".pdf": true}
-	if !validExts[ext] {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"status": constants.StatusError, "message": "Ekstensi file tidak didukung. Hanya menerima JPG, JPEG, PNG, atau PDF"})
+	if _, err := utils.ValidateUploadFile(file, utils.DocumentUploadRule, utils.MaxUploadSizeBytes); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
 	}
 
 	if validationErrors := utils.ValidateStruct(req); validationErrors != nil {
@@ -108,7 +94,7 @@ func (h *DocumentHandler) CreateDocumentCustomer(c *fiber.Ctx) error {
 
 	ctx := c.Context()
 	if err := h.documentUsecase.CreateDocument(ctx, req, file); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": constants.StatusSuccess, "message": "Dokumen berhasil diunggah. Menunggu verifikasi Admin."})
@@ -144,9 +130,9 @@ func (h *DocumentHandler) GetDocumentURL(c *fiber.Ctx) error {
 // @Router /api/v1/documents/order/{orderId} [get]
 func (h *DocumentHandler) GetDocumentsByOrder(c *fiber.Ctx) error {
 	orderID := c.Params("orderId")
-	docs, err := h.documentUsecase.GetDocumentsByOrder(orderID)
+	docs, err := h.documentUsecase.GetDocumentsByOrder(c.Context(), orderID)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 
 	return c.JSON(fiber.Map{"status": constants.StatusSuccess, "data": docs})
@@ -175,7 +161,10 @@ func (h *DocumentHandler) VerifyDocument(c *fiber.Ctx) error {
 	}
 
 	if err := h.documentUsecase.VerifyDocument(id, req); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		if err.Error() == "dokumen tidak ditemukan" {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		}
+		return utils.InternalError(c, err)
 	}
 
 	return c.JSON(fiber.Map{"status": constants.StatusSuccess, "message": "Status verifikasi dokumen berhasil diperbarui"})
@@ -194,7 +183,7 @@ func (h *DocumentHandler) DeleteDocument(c *fiber.Ctx) error {
 	ctx := c.Context()
 
 	if err := h.documentUsecase.DeleteDocument(ctx, id); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 
 	return c.JSON(fiber.Map{"status": constants.StatusSuccess, "message": "Dokumen berhasil dihapus"})

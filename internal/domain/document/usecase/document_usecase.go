@@ -20,7 +20,7 @@ import (
 type DocumentUsecase interface {
 	CreateDocument(ctx context.Context, req dto.CreateDocumentRequest, file *multipart.FileHeader) error
 	GetDocumentURL(ctx context.Context, id string) (string, error)
-	GetDocumentsByOrder(orderID string) ([]dto.DocumentResponse, error)
+	GetDocumentsByOrder(ctx context.Context, orderID string) ([]dto.DocumentResponse, error)
 	VerifyDocument(id string, req dto.VerifyDocumentRequest) error
 	DeleteDocument(ctx context.Context, id string) error
 }
@@ -81,12 +81,23 @@ func (u *documentUsecase) GetDocumentURL(ctx context.Context, id string) (string
 	return u.storageService.GetPresignedURL(ctx, document.FilePath, 15*time.Minute)
 }
 
-func (u *documentUsecase) GetDocumentsByOrder(orderID string) ([]dto.DocumentResponse, error) {
+func (u *documentUsecase) GetDocumentsByOrder(ctx context.Context, orderID string) ([]dto.DocumentResponse, error) {
 	documents, err := u.documentRepo.FindByOrderID(orderID)
 	if err != nil {
 		return nil, err
 	}
-	return dto.ToDocumentResponses(documents), nil
+
+	responses := dto.ToDocumentResponses(documents)
+	for i := range responses {
+		if responses[i].FilePath == "" {
+			continue
+		}
+		url, err := u.storageService.GetPresignedURL(ctx, responses[i].FilePath, 15*time.Minute)
+		if err == nil {
+			responses[i].URL = url
+		}
+	}
+	return responses, nil
 }
 
 func (u *documentUsecase) VerifyDocument(id string, req dto.VerifyDocumentRequest) error {

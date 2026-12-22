@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bj/internal/config"
 	"bj/internal/constants"
 	"bj/internal/domain/invoice/dto"
 	"bj/internal/domain/invoice/usecase"
@@ -11,11 +12,13 @@ import (
 
 type InvoiceHandler struct {
 	invoiceUsecase usecase.InvoiceUsecase
+	cfg            *config.Config
 }
 
-func NewInvoiceHandler(uc usecase.InvoiceUsecase) *InvoiceHandler {
+func NewInvoiceHandler(uc usecase.InvoiceUsecase, cfg *config.Config) *InvoiceHandler {
 	return &InvoiceHandler{
 		invoiceUsecase: uc,
+		cfg:            cfg,
 	}
 }
 
@@ -32,8 +35,12 @@ func (h *InvoiceHandler) MidtransCallback(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"status": "error", "message": "invalid payload"})
 	}
 
+	if !utils.VerifyMidtransSignature(payload, h.cfg.Midtrans.ServerKey) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"status": "error", "message": "invalid signature"})
+	}
+
 	if err := h.invoiceUsecase.HandleMidtransNotification(payload); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": "error", "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{"status": "success", "message": "ok"})
@@ -60,7 +67,7 @@ func (h *InvoiceHandler) GenerateInvoice(c *fiber.Ctx) error {
 
 	resp, err := h.invoiceUsecase.GenerateInvoice(req)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": constants.StatusError, "message": err.Error()})
+		return utils.InternalError(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
@@ -164,10 +171,7 @@ func (h *InvoiceHandler) GetAll(c *fiber.Ctx) error {
 
 	resp, err := h.invoiceUsecase.GetAll(page, limit)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"status":  constants.StatusError,
-			"message": err.Error(),
-		})
+		return utils.InternalError(c, err)
 	}
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{

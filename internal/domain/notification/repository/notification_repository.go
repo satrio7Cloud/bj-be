@@ -1,8 +1,8 @@
 package repository
 
 import (
-	"fmt"
 	"bj/internal/domain/notification/entity"
+	"fmt"
 
 	"gorm.io/gorm"
 )
@@ -33,7 +33,7 @@ func (r *notificationRepository) Create(notification *entity.Notification) error
 
 func (r *notificationRepository) GetUnreadNotifs(limit int) ([]entity.Notification, error) {
 	var notifs []entity.Notification
-	
+
 	query := `
 		SELECT 
 			CAST(ID AS VARCHAR(36)) AS ID, 
@@ -47,7 +47,7 @@ func (r *notificationRepository) GetUnreadNotifs(limit int) ([]entity.Notificati
 		WHERE IsRead = 0 
 		ORDER BY CreatedAt DESC
 	`
-	
+
 	if limit > 0 {
 		query += fmt.Sprintf(" OFFSET 0 ROWS FETCH NEXT %d ROWS ONLY", limit)
 	}
@@ -101,4 +101,3 @@ func (r *notificationRepository) FindStuckKTLs() ([]map[string]interface{}, erro
 	err := r.db.Raw(query).Scan(&results).Error
 	return results, err
 }
-
